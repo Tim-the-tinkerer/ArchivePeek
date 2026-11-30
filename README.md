@@ -2,7 +2,7 @@
 
 A native macOS app for browsing archive contents without extracting everything first, and for creating new archives quickly.
 
-**Version 1.0.41** · macOS 13.0 or later
+**Version 1.0.42** · macOS 13.0 or later
 
 **Source & updates:** [github.com/Tim-the-tinkerer/ArchivePeek](https://github.com/Tim-the-tinkerer/ArchivePeek) — use **ArchivePeek → Check for Updates…** in the app.
 
@@ -152,7 +152,7 @@ ArchivePeek/
 
 ## Third-party components
 
-ArchivePeek bundles [7-Zip](https://www.7-zip.org/) 26.03 (LGPL). See `ThirdParty/7-Zip-LICENSE.txt` or **Help → 7-Zip License** in the app.
+ArchivePeek bundles [7-Zip](https://www.7-zip.org/) 26.05 (LGPL). See `ThirdParty/7-Zip-LICENSE.txt` or **Help → 7-Zip License** in the app.
 
 System tools used when available:
 

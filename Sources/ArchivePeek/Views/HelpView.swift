@@ -129,7 +129,7 @@ struct HelpView: View {
                     }
 
                     helpSection("Tools", icon: "wrench.and.screwdriver") {
-                        helpText("ArchivePeek bundles 7-Zip 26.03 and uses macOS tools where they are faster: zip, ditto, and bsdtar.")
+                        helpText("ArchivePeek bundles 7-Zip 26.05 and uses macOS tools where they are faster: zip, ditto, and bsdtar.")
                         helpText(ToolLocator.statusSummary)
                     }
                 }

@@ -2,6 +2,11 @@
 
 All notable changes to ArchivePeek are documented in this file.
 
+## [1.0.42] — 2026-10-25
+
+### Changed
+- **Bundled 7-Zip 26.05** — updated from 26.03. Improves unpacking of Z archives and Mach-O files, and includes the bug fixes from 26.04 and 26.05.
+
 ## [1.0.41] — 2026-10-02
 
 ### Added

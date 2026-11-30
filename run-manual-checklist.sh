@@ -39,7 +39,7 @@ if [[ -x "$APP" ]]; then pass "ArchivePeek binary exists"; else fail "ArchivePee
 if [[ -x "$BUNDLED_7ZZ" ]]; then pass "Bundled 7zz exists"; else fail "Bundled 7zz missing"; fi
 if "$TOOLS" >/dev/null 2>&1; then pass "Materialized 7zz runs"; else fail "Materialized 7zz smoke test"; fi
 VER=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' ArchivePeek.app/Contents/Info.plist)
-[[ "$VER" == "1.0.41" ]] && pass "Version is 1.0.41" || fail "Version expected 1.0.41, got $VER"
+[[ "$VER" == "1.0.42" ]] && pass "Version is 1.0.42" || fail "Version expected 1.0.42, got $VER"
 
 echo
 echo "2. Browse / list archives"
@@ -78,7 +78,7 @@ else
   fail "TAR listing with spaces"
 fi
 
-# 26.03 packs this 20-byte fixture into 202 bytes, so the volume must be
+# 26.05 packs this 20-byte fixture into 203 bytes, so the volume must be
 # smaller than that to force a second part. Same switch as Compress → Split into volumes.
 "$TOOLS" a -t7z -v128 "$TMP/split.7z" "$TMP/Fun Stuff/track one.mp3" "$TMP/Fun Stuff/track two.mp3" >/dev/null
 if [[ -f "$TMP/split.7z.001" ]] && "$TOOLS" l -slt -ba -bd -bb0 "$TMP/split.7z.001" 2>/dev/null | grep -q "track one.mp3"; then
