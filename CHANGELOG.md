@@ -2,6 +2,16 @@
 
 All notable changes to ArchivePeek are documented in this file.
 
+## [1.0.44] — 2026-11-29
+
+### Changed
+- **Bundled 7-Zip 26.06** — updated from 26.05. Improves support for split files created by the Linux `split` utility, and includes bug and vulnerability fixes.
+
+## [1.0.43] — 2026-11-29
+
+### Changed
+- **RAR is extract-only** — Create Archive no longer offers RAR. Opening, browsing, and extracting RAR, including split sets, still uses the bundled 7-Zip.
+
 ## [1.0.42] — 2026-10-25
 
 ### Changed

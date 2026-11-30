@@ -28,7 +28,10 @@ package struct SettingsView: View {
 
     private var compressFormat: Binding<CompressFormat> {
         Binding(
-            get: { CompressFormat(rawValue: compressFormatRaw) ?? .defaultFormat },
+            get: {
+                let format = CompressFormat(rawValue: compressFormatRaw) ?? .defaultFormat
+                return format.isCreatable ? format : .zip
+            },
             set: { compressFormatRaw = $0.rawValue }
         )
     }
@@ -52,7 +55,7 @@ package struct SettingsView: View {
         Form {
             Section {
                 Picker("Default format", selection: compressFormat) {
-                    ForEach(CompressFormat.allCases) { format in
+                    ForEach(CompressFormat.creatableFormats) { format in
                         Text(format.label).tag(format)
                     }
                 }
@@ -67,7 +70,7 @@ package struct SettingsView: View {
                 Toggle("Verify before replacing existing file", isOn: $verifyAfterCompress)
 
                 if compressFormat.wrappedValue.supportsSolidArchive {
-                    Toggle("Solid archive (7z / RAR)", isOn: $solidArchive)
+                    Toggle("Solid archive (7z)", isOn: $solidArchive)
                 }
 
                 if compressFormat.wrappedValue.isZip {
@@ -85,7 +88,7 @@ package struct SettingsView: View {
             } header: {
                 Text("Compression")
             } footer: {
-                Text("These defaults apply whenever you open the Compress sheet. When verify is on, a new archive is integrity-tested before any existing file at the destination is replaced. Comic book ZIP saves a standard ZIP with a .cbz extension. ZIP method Deflate64 uses a 64 KB window and is written with 7-Zip. ArchivePeek and unzip can open it. macOS ditto cannot. Store still writes uncompressed files. DMG app installer layout is used when compressing .app bundles to DMG. Creating RAR archives requires WinRAR’s rar command; 7-Zip can still open RAR files.")
+                Text("These defaults apply whenever you open the Compress sheet. When verify is on, a new archive is integrity-tested before any existing file at the destination is replaced. Comic book ZIP saves a standard ZIP with a .cbz extension. ZIP method Deflate64 uses a 64 KB window and is written with 7-Zip. ArchivePeek and unzip can open it. macOS ditto cannot. Store still writes uncompressed files. DMG app installer layout is used when compressing .app bundles to DMG. RAR can be opened and extracted. ArchivePeek does not create RAR archives.")
             }
 
             Section {
@@ -210,6 +213,9 @@ package struct SettingsView: View {
             let snapped = AppSettings.normalizedCompressionLevel(compressionLevel)
             if snapped != compressionLevel {
                 compressionLevel = snapped
+            }
+            if CompressFormat(rawValue: compressFormatRaw)?.isCreatable != true {
+                compressFormatRaw = CompressFormat.zip.rawValue
             }
             reloadExclusions()
             refreshDefaultAppStatus()

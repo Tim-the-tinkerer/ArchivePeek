@@ -434,7 +434,7 @@ package final class ArchiveBrowserModel: ObservableObject {
             return
         }
         AppSettings.applyCompressionDefaults(to: self)
-        if compressFormat.isRar, !ToolLocator.isRarAvailable {
+        if !compressFormat.isCreatable {
             compressFormat = .zip
         }
         compressSplitVolume = .off
@@ -826,9 +826,8 @@ package final class ArchiveBrowserModel: ObservableObject {
             errorMessage = "\(compressFormat.label) archives can only contain a single file."
             return
         }
-        if compressFormat.isRar, !ToolLocator.isRarAvailable {
-            errorMessage = ArchiveError.toolUnavailable("RAR").localizedDescription
-            return
+        if !compressFormat.isCreatable {
+            compressFormat = .zip
         }
         if compressSplitVolume.isEnabled, !compressFormat.supportsSplitVolumes {
             compressSplitVolume = .off
@@ -858,7 +857,7 @@ package final class ArchiveBrowserModel: ObservableObject {
         panel.allowedContentTypes = allowedSaveTypes(for: compressFormat, comicBookZip: comicBookZip)
         panel.prompt = "Create"
         if compressSplitVolume.isEnabled {
-            panel.message = "Split archives are saved as numbered volumes (Name.7z.001, Name.part1.rar, …) in the same folder. Save outside the folder being compressed."
+            panel.message = "Split archives are saved as numbered volumes (Name.7z.001, Name.zip.001, …) in the same folder. Save outside the folder being compressed."
         } else {
             panel.message = "Save the archive outside the folder being compressed (for example, on Desktop)."
         }

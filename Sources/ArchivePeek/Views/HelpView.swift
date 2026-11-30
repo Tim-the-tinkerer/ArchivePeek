@@ -62,14 +62,13 @@ struct HelpView: View {
                         helpBullet("**Add Files** (plus icon) or drop files/folders onto the window to add them to the current folder.")
                         helpBullet("**Remove** (trash icon), right-click **Remove from Archive**, or press **Delete** to remove selected items.")
                         helpBullet("Changes copy the archive, apply the edit, verify it, then replace the original only if that succeeds.")
-                        helpBullet("RAR, TAR, DMG, ISO, split volumes, compressed TAR (`.tar.gz` and similar), and single-file GZIP/BZIP2/XZ archives cannot be modified — extract and create a new archive instead.")
+                        helpBullet("RAR, TAR, DMG, ISO, split volumes, compressed TAR (`.tar.gz` and similar), and single-file GZIP/BZIP2/XZ archives cannot be modified — extract and create a new archive instead. RAR can be opened and extracted, not created.")
                     }
 
                     helpSection("Compressing", icon: "doc.zipper") {
                         helpBullet("Choose **Compress** (⇧⌘N) or **Create Archive…** from the welcome screen.")
-                        helpBullet("Supported output formats include ZIP, DMG, 7z, RAR, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, GZIP, BZIP2, and XZ.")
-                        helpBullet("**Split into volumes** (ZIP, 7z, RAR) writes `Name.7z.001` / `Name.zip.001` or `Name.part1.rar`. Keep every part in the same folder.")
-                        helpBullet("**RAR** creation requires WinRAR’s `rar` command (`brew install --cask rar` or rarlab.com). Opening RAR still works with bundled 7-Zip.")
+                        helpBullet("Supported output formats include ZIP, DMG, 7z, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, GZIP, BZIP2, and XZ. RAR can be opened and extracted, not created.")
+                        helpBullet("**Split into volumes** (ZIP, 7z) writes `Name.7z.001` / `Name.zip.001`. Keep every part in the same folder. Existing split RAR sets can still be opened.")
                         helpBullet("Under **ZIP**, **Deflate** is the usual method. **Deflate64** uses a 64 KB window and is written with 7-Zip. ArchivePeek and unzip can open it. macOS ditto cannot. Store still writes uncompressed files.")
                         helpBullet("Under **ZIP**, enable **Save as comic book ZIP** to write a standard ZIP with a `.cbz` extension for comic readers. Many comic readers only open Deflate.")
                         helpBullet("**DMG** uses macOS hdiutil to create standard compressed or read-only disk images. DMG supports optional AES-256 encryption.")
@@ -88,7 +87,7 @@ struct HelpView: View {
                     }
 
                     helpSection("Passwords & 7z Options", icon: "lock.fill") {
-                        helpBullet("ZIP, DMG, 7z, and RAR archives can be password-protected when creating an archive. RAR passwords also hide file names (header encryption).")
+                        helpBullet("ZIP, DMG, and 7z archives can be password-protected when creating an archive. Opening an encrypted RAR still asks for the password.")
                         helpBullet("Opening an encrypted archive shows a password prompt immediately.")
                         helpBullet("7z password protection can also hide file names inside the archive.")
                         helpBullet("Enable **Solid archive** for 7z to improve compression on large groups of similar files. Solid archives are slower to create and slower to extract individual files from.")
@@ -129,7 +128,7 @@ struct HelpView: View {
                     }
 
                     helpSection("Tools", icon: "wrench.and.screwdriver") {
-                        helpText("ArchivePeek bundles 7-Zip 26.05 and uses macOS tools where they are faster: zip, ditto, and bsdtar.")
+                        helpText("ArchivePeek bundles 7-Zip 26.06 and uses macOS tools where they are faster: zip, ditto, and bsdtar.")
                         helpText(ToolLocator.statusSummary)
                     }
                 }

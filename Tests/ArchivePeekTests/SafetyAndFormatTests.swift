@@ -29,6 +29,13 @@ final class SafetyAndFormatTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: inside.path))
     }
 
+    func testRarIsNotACreateFormat() {
+        XCTAssertFalse(CompressFormat.rar.isCreatable)
+        XCTAssertFalse(CompressFormat.creatableFormats.contains(.rar))
+        XCTAssertTrue(CompressFormat.creatableFormats.contains(.zip))
+        XCTAssertTrue(CompressFormat.creatableFormats.contains(.sevenZip))
+    }
+
     func testDeflate64SwitchIsOnlyAddedWhenCompressionIsOn() {
         XCTAssertNil(ZipCompressionMethod.deflate.sevenZipArgument(compressionLevel: 9))
         XCTAssertNil(ZipCompressionMethod.deflate64.sevenZipArgument(compressionLevel: 0))

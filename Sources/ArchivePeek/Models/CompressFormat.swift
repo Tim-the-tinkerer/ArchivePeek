@@ -61,7 +61,7 @@ enum CompressFormat: String, CaseIterable, Identifiable, Hashable, Sendable {
     }
 
     var supportsPassword: Bool {
-        self == .zip || self == .sevenZip || self == .rar || self == .dmg
+        self == .zip || self == .sevenZip || self == .dmg
     }
 
     var isZip: Bool {
@@ -76,9 +76,9 @@ enum CompressFormat: String, CaseIterable, Identifiable, Hashable, Sendable {
         self == .rar
     }
 
-    /// ZIP, 7z, and RAR can be written as numbered volumes.
+    /// ZIP and 7z can be written as numbered volumes.
     var supportsSplitVolumes: Bool {
-        self == .zip || self == .sevenZip || self == .rar
+        self == .zip || self == .sevenZip
     }
 
     /// Output filename extension. Comic-book ZIP uses `.cbz` (ZIP container, CBZ name).
@@ -90,7 +90,12 @@ enum CompressFormat: String, CaseIterable, Identifiable, Hashable, Sendable {
     }
 
     var supportsSolidArchive: Bool {
-        self == .sevenZip || self == .rar
+        self == .sevenZip
+    }
+
+    /// RAR can be opened and extracted. It is not offered when creating an archive.
+    var isCreatable: Bool {
+        self != .rar
     }
 
     var requiresSingleFile: Bool {
@@ -116,14 +121,9 @@ enum CompressFormat: String, CaseIterable, Identifiable, Hashable, Sendable {
 
     static var defaultFormat: CompressFormat { .zip }
 
-    /// RAR `-m` 0…5 from ArchivePeek’s 0/1/5/9 picker.
-    static func rarMethod(forCompressionLevel level: Int) -> Int {
-        switch level {
-        case 0: return 0
-        case 1: return 1
-        case 9: return 5
-        default: return 3
-        }
+    /// Formats shown in Create Archive and Settings. RAR is omitted.
+    static var creatableFormats: [CompressFormat] {
+        allCases.filter(\.isCreatable)
     }
 }
 
@@ -182,7 +182,7 @@ enum SplitVolumePreset: String, CaseIterable, Identifiable, Hashable, Sendable {
 
     var isEnabled: Bool { self != .off }
 
-    /// 7-Zip / RAR `-v` size token (`100m`, `1g`).
+    /// 7-Zip `-v` size token (`100m`, `1g`).
     var volumeArgument: String? {
         switch self {
         case .off: return nil

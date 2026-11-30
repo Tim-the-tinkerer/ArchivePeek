@@ -7,16 +7,20 @@ cd "$(dirname "$0")"
 APP="${1:-ArchivePeek.app}"
 TOOLS_DIR="${APP}/Contents/Resources/Tools"
 
-# Pinned to the official 7-Zip 26.05 macOS release.
-SEVENZIP_VERSION="26.05"
-SEVENZIP_RELEASE_TAG="26.05"
-SEVENZIP_ARCHIVE="7z2605-mac.tar.xz"
-SEVENZIP_URL="https://github.com/ip7z/7zip/releases/download/${SEVENZIP_RELEASE_TAG}/${SEVENZIP_ARCHIVE}"
-SEVENZIP_SHA256="12ef6830317743cfd3f0ab1724bde43fcc270d8b6d8564f8c12c2a2b7f993570"
+# Pinned to the official 7-Zip 26.06 macOS release.
+# 26.06 publishes arm64 and x86_64 separately. They are joined into one universal 7zz.
+SEVENZIP_VERSION="26.06"
+SEVENZIP_RELEASE_TAG="26.06"
+SEVENZIP_ARCHIVE="7z2606-mac.tar.xz"
+SEVENZIP_SHA256="b6f17920b4240940461dac8ef4009891881ac44d2a5ead625ede2ec8472185dd"
+SEVENZIP_ARCHIVE_X64="7z2606-mac-x64.tar.xz"
+SEVENZIP_SHA256_X64="3af68b124052da7fc2a246c96b0bea6a68bfee389baa788f4cead1a133445586"
 
 CACHE_ROOT=".cache/sevenzip-${SEVENZIP_VERSION}"
 ARCHIVE_PATH="${CACHE_ROOT}/${SEVENZIP_ARCHIVE}"
+ARCHIVE_X64_PATH="${CACHE_ROOT}/${SEVENZIP_ARCHIVE_X64}"
 EXTRACT_DIR="${CACHE_ROOT}/extracted"
+EXTRACT_X64_DIR="${CACHE_ROOT}/extracted-x64"
 
 mkdir -p "${TOOLS_DIR}" "${CACHE_ROOT}"
 
@@ -28,47 +32,63 @@ verify_sha256() {
     [[ "${actual}" == "${expected}" ]]
 }
 
-download_sevenzip() {
-    if [[ -f "${ARCHIVE_PATH}" ]] && verify_sha256 "${ARCHIVE_PATH}" "${SEVENZIP_SHA256}"; then
-        echo "  Using cached ${SEVENZIP_ARCHIVE}"
+download_one() {
+    local path="$1"
+    local name="$2"
+    local expected="$3"
+    local url="https://github.com/ip7z/7zip/releases/download/${SEVENZIP_RELEASE_TAG}/${name}"
+
+    if [[ -f "${path}" ]] && verify_sha256 "${path}" "${expected}"; then
+        echo "  Using cached ${name}"
         return 0
     fi
 
-    echo "  Downloading 7-Zip ${SEVENZIP_VERSION} for macOS..."
-    rm -f "${ARCHIVE_PATH}"
-    if ! curl -fsSL --retry 3 --retry-delay 2 -o "${ARCHIVE_PATH}" "${SEVENZIP_URL}"; then
+    echo "  Downloading 7-Zip ${SEVENZIP_VERSION} (${name})..."
+    rm -f "${path}"
+    if ! curl -fsSL --retry 3 --retry-delay 2 -o "${path}" "${url}"; then
         echo "  Download failed." >&2
-        rm -f "${ARCHIVE_PATH}"
+        rm -f "${path}"
         return 1
     fi
 
-    if ! verify_sha256 "${ARCHIVE_PATH}" "${SEVENZIP_SHA256}"; then
-        echo "  Error: SHA-256 mismatch for ${SEVENZIP_ARCHIVE}" >&2
-        rm -f "${ARCHIVE_PATH}"
+    if ! verify_sha256 "${path}" "${expected}"; then
+        echo "  Error: SHA-256 mismatch for ${name}" >&2
+        rm -f "${path}"
         return 1
     fi
+}
 
-    return 0
+download_sevenzip() {
+    download_one "${ARCHIVE_PATH}" "${SEVENZIP_ARCHIVE}" "${SEVENZIP_SHA256}" \
+        && download_one "${ARCHIVE_X64_PATH}" "${SEVENZIP_ARCHIVE_X64}" "${SEVENZIP_SHA256_X64}"
 }
 
 extract_sevenzip() {
-    rm -rf "${EXTRACT_DIR}"
-    mkdir -p "${EXTRACT_DIR}"
+    rm -rf "${EXTRACT_DIR}" "${EXTRACT_X64_DIR}"
+    mkdir -p "${EXTRACT_DIR}" "${EXTRACT_X64_DIR}"
     tar -xJf "${ARCHIVE_PATH}" -C "${EXTRACT_DIR}"
+    tar -xJf "${ARCHIVE_X64_PATH}" -C "${EXTRACT_X64_DIR}"
 }
 
 bundle_from_download() {
-    local source_7zz="${EXTRACT_DIR}/7zz"
+    local source_arm="${EXTRACT_DIR}/7zz"
+    local source_x64="${EXTRACT_X64_DIR}/7zz"
     local source_license="${EXTRACT_DIR}/License.txt"
+    local bundled="${TOOLS_DIR}/7zz"
 
-    if [[ ! -x "${source_7zz}" ]]; then
-        echo "  Error: 7zz not found in downloaded archive" >&2
+    if [[ ! -x "${source_arm}" || ! -x "${source_x64}" ]]; then
+        echo "  Error: 7zz not found in downloaded archives" >&2
         return 1
     fi
 
-    cp "${source_7zz}" "${TOOLS_DIR}/7zz"
-    chmod +x "${TOOLS_DIR}/7zz"
-    xattr -cr "${TOOLS_DIR}/7zz" 2>/dev/null || true
+    lipo -create "${source_arm}" "${source_x64}" -output "${bundled}"
+    chmod +x "${bundled}"
+    xattr -cr "${bundled}" 2>/dev/null || true
+
+    if ! lipo -info "${bundled}" | grep -q "arm64" || ! lipo -info "${bundled}" | grep -q "x86_64"; then
+        echo "  Error: bundled 7zz is not a universal binary" >&2
+        return 1
+    fi
 
     if [[ -f "${source_license}" ]]; then
         cp "${source_license}" "${TOOLS_DIR}/7-Zip-LICENSE.txt"

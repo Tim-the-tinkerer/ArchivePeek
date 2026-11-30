@@ -2,7 +2,7 @@
 
 A native macOS app for browsing archive contents without extracting everything first, and for creating new archives quickly.
 
-**Version 1.0.42** · macOS 13.0 or later
+**Version 1.0.44** · macOS 13.0 or later
 
 **Source & updates:** [github.com/Tim-the-tinkerer/ArchivePeek](https://github.com/Tim-the-tinkerer/ArchivePeek) — use **ArchivePeek → Check for Updates…** in the app.
 
@@ -11,12 +11,12 @@ A native macOS app for browsing archive contents without extracting everything f
 - **Browse** ZIP, 7z, RAR, TAR, GZ, BZ2, XZ, split volumes (`.001`, `.z01`, `.part1.rar`), and many other formats
 - **Extract** selected files, individual items, or entire archives — including **Extract All to Folder**
 - **Add and remove** files in open ZIP and 7z archives
-- **Compress** files and folders into ZIP, DMG, 7z, RAR, TAR, and more — including **split volumes**
+- **Compress** files and folders into ZIP, DMG, 7z, TAR, and more — including **split volumes**
 - **Comic book ZIP (CBZ)** — optional `.cbz` extension under the ZIP format for comic readers
 - **Verify integrity** of created or open archives
 - **Quick Look** files inside archives
 - **Drag and drop** to open, compress, add files to an open archive, and pull files out to Finder
-- **Password-protected** ZIP, DMG, 7z, and RAR archives (create and open)
+- **Password-protected** ZIP, DMG, and 7z archives when creating; encrypted RAR archives can still be opened
 - **DMG app installer layout** — optional Applications folder shortcut when distributing `.app` bundles
 - **Solid 7z** option for stronger compression on large file sets
 - **Fast paths** using native macOS `zip`, `ditto`, and `bsdtar` where possible
@@ -76,8 +76,8 @@ Turn on **Show in Finder contextual menu** for one-click **Extract Here** and **
 ## Compression notes
 
 - **ZIP** without a password uses the fast native compressor (`zip` or `ditto` for single folders). Enable **Save as comic book ZIP** to write the same archive with a `.cbz` extension.
-- **Split into volumes** (ZIP, 7z, RAR) writes numbered parts (`Name.7z.001`, `Name.part1.rar`) so a set can be copied across size-limited media. Keep every part in the same folder.
-- **RAR** creation needs WinRAR’s `rar` command (`brew install --cask rar` or [rarlab.com](https://www.rarlab.com/)). Opening and extracting RAR uses bundled 7-Zip and does not need `rar`.
+- **Split into volumes** (ZIP, 7z) writes numbered parts (`Name.7z.001`, `Name.zip.001`) so a set can be copied across size-limited media. Keep every part in the same folder. Existing split RAR sets can still be opened.
+- **RAR** can be opened and extracted with the bundled 7-Zip. ArchivePeek does not create RAR archives.
 - **DMG** uses macOS `hdiutil` for standard compressed disk images (optional AES-256 encryption). When archiving a `.app`, enable **App installer layout** to add an Applications folder shortcut.
 - **ZIP and 7z** prepare files in a temp folder first (with progress), then compress — this avoids macOS permission prompts and incomplete reads on external volumes or large developer trees.
 - **Coding projects stay complete** — `.git`, `.gitignore`, `.build`, `node_modules`, hidden config, and symlinks are included unless you add them under Settings → Exclusions. Application and help bundles (`.app`, `.help`) are copied as whole packages.
@@ -103,11 +103,11 @@ ZIP (including CBZ) and 7z archives can be changed while they are open:
 
 Keep every volume in the same folder. ArchivePeek opens the first volume even if you chose `.002`, `.z01`, or `.part3.rar`.
 
-Create split ZIP/7z/RAR from the Compress sheet (**Split into volumes**).
+Create split ZIP or 7z from the Compress sheet (**Split into volumes**).
 
 - **7-Zip:** `Name.7z.001`, `Name.7z.002`, …
 - **ZIP:** `Name.zip` plus `Name.z01`, `Name.z02`, … or `Name.zip.001`, `Name.zip.002`, …
-- **RAR:** `Name.part1.rar`, `Name.part2.rar`, … or `Name.rar` plus `Name.r00`, `Name.r01`, …
+- **RAR:** existing sets use `Name.part1.rar`, `Name.part2.rar`, … or `Name.rar` plus `Name.r00`, `Name.r01`, …. ArchivePeek opens them and does not create them.
 
 A missing first volume is reported instead of opening a later part alone. Extract, Quick Look, and Verify work on the whole set. Add/Remove are disabled.
 
@@ -152,7 +152,7 @@ ArchivePeek/
 
 ## Third-party components
 
-ArchivePeek bundles [7-Zip](https://www.7-zip.org/) 26.05 (LGPL). See `ThirdParty/7-Zip-LICENSE.txt` or **Help → 7-Zip License** in the app.
+ArchivePeek bundles [7-Zip](https://www.7-zip.org/) 26.06 (LGPL). See `ThirdParty/7-Zip-LICENSE.txt` or **Help → 7-Zip License** in the app.
 
 System tools used when available:
 

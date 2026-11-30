@@ -59,13 +59,6 @@ enum ToolLocator {
         return FileManager.default.isExecutableFile(atPath: path) ? path : nil
     }
 
-    /// WinRAR `rar` (create). `unrar` is extract-only and is not used here.
-    static var rarPath: String? {
-        locateSystem(executables: ["rar"])
-    }
-
-    static var isRarAvailable: Bool { rarPath != nil }
-
     static var isSevenZipAvailable: Bool { sevenZipPath != nil }
 
     static var usesBundledSevenZip: Bool {
@@ -74,7 +67,7 @@ enum ToolLocator {
     }
 
     static var bundledSevenZipVersion: String? {
-        usesBundledSevenZip ? "26.05" : nil
+        usesBundledSevenZip ? "26.06" : nil
     }
 
     static var statusSummary: String {
@@ -97,9 +90,6 @@ enum ToolLocator {
         }
         if hdiutilPath != nil {
             parts.append("hdiutil (system)")
-        }
-        if isRarAvailable {
-            parts.append("rar (system)")
         }
         return parts.joined(separator: " · ")
     }

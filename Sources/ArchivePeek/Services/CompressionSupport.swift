@@ -685,16 +685,6 @@ enum CompressionSupport {
         if fileManager.fileExists(atPath: firstNumeric.path) {
             urls.append(contentsOf: SplitArchive.set(for: firstNumeric, fileManager: fileManager)?.volumes ?? [firstNumeric])
         }
-        if format.isRar {
-            let stem = finalBase.deletingPathExtension().lastPathComponent
-            let parent = finalBase.deletingLastPathComponent()
-            for name in ["\(stem).part1.rar", "\(stem).part01.rar"] {
-                let url = parent.appendingPathComponent(name)
-                if fileManager.fileExists(atPath: url.path) {
-                    urls.append(contentsOf: SplitArchive.set(for: url, fileManager: fileManager)?.volumes ?? [url])
-                }
-            }
-        }
         if fileManager.fileExists(atPath: finalBase.path) {
             urls.append(finalBase)
         }

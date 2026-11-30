@@ -22,9 +22,6 @@ enum ArchiveError: LocalizedError {
         case .unsupportedFormat:
             return "Unsupported archive format."
         case .toolUnavailable(let tool):
-            if tool == "RAR" {
-                return "Creating RAR archives needs WinRAR’s rar command. Install it from rarlab.com or: brew install --cask rar. 7-Zip can still open and extract RAR files."
-            }
             return "\(tool) is not available. Install with: brew install sevenzip"
         case .commandFailed(let message):
             return message

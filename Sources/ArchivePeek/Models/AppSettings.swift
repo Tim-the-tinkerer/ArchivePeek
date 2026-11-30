@@ -18,7 +18,8 @@ enum AppSettings {
     static var defaultCompressFormat: CompressFormat {
         get {
             guard let raw = store.string(forKey: Keys.compressFormat),
-                  let format = CompressFormat(rawValue: raw) else {
+                  let format = CompressFormat(rawValue: raw),
+                  format.isCreatable else {
                 return CompressFormat.defaultFormat
             }
             return format

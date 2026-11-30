@@ -326,16 +326,8 @@ enum ArchiveEngine {
         let useDmg = format.isDmg && ToolLocator.hdiutilPath != nil
 
         if format.isRar {
-            try RarCompressBackend.compress(
-                sources: workSources,
-                to: archive,
-                compressionLevel: compressionLevel,
-                password: password,
-                solidArchive: solidArchive,
-                volumeArgument: volumeArgument,
-                handle: handle,
-                beforeCommit: beforeCommit,
-                onProgress: onProgress
+            throw ArchiveError.commandFailed(
+                "RAR archives can be opened and extracted. ArchivePeek does not create RAR archives."
             )
         } else if useDmg {
             try DmgCompressBackend.compress(

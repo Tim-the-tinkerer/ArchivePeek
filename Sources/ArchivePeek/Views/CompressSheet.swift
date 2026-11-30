@@ -25,7 +25,7 @@ struct CompressSheet: View {
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
                     Picker("Format", selection: $browser.compressFormat) {
-                        ForEach(CompressFormat.allCases) { format in
+                        ForEach(CompressFormat.creatableFormats) { format in
                             Text(format.label).tag(format)
                         }
                     }
@@ -119,17 +119,11 @@ struct CompressSheet: View {
                     .labelsHidden()
                     .frame(width: 180)
                     if browser.compressSplitVolume.isEnabled {
-                        Text("Writes Name.\(browser.compressFormat.fileExtension).001, .002, … (RAR uses Name.part1.rar). Keep every part in the same folder.")
+                        Text("Writes Name.\(browser.compressFormat.fileExtension).001, .002, …. Keep every part in the same folder.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                 }
-            }
-
-            if browser.compressFormat.isRar, !ToolLocator.isRarAvailable {
-                Text("Creating RAR needs WinRAR’s rar command (brew install --cask rar, or rarlab.com). 7-Zip can still open RAR files.")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
             }
 
             if browser.compressFormat.requiresSingleFile {
@@ -185,7 +179,6 @@ struct CompressSheet: View {
                 .keyboardShortcut(.defaultAction)
                 .buttonStyle(.borderedProminent)
                 .disabled(browser.compressSources.isEmpty
-                    || (browser.compressFormat.isRar && !ToolLocator.isRarAvailable)
                     || (browser.compressFormat.isZip
                         && browser.compressZipMethod == .deflate64
                         && browser.compressionLevel > 0
