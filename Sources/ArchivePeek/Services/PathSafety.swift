@@ -57,9 +57,10 @@ enum PathSafety {
 
     /// Listing text such as `./sub/f.txt` is the member `sub/f.txt`.
     /// A lone `.` is the archive root and is not a member. `..` is left in place so validation still rejects it.
+    /// Backslashes stay. 7-Zip matches the listed name, and on macOS `\` is not a folder separator.
+    /// `validateArchiveEntryPath` still maps `\` to `/` before it looks for `..`.
     static func normalizeListedPath(_ raw: String) -> String? {
-        let text = raw.replacingOccurrences(of: "\\", with: "/")
-        let parts = text.split(separator: "/", omittingEmptySubsequences: true)
+        let parts = raw.split(separator: "/", omittingEmptySubsequences: true)
             .map(String.init)
             .filter { $0 != "." }
         guard !parts.isEmpty else { return nil }
@@ -86,11 +87,35 @@ enum PathSafety {
         }
     }
 
+    /// Link path to link text, taken before a tool writes into `destination`.
+    /// Extract All into a folder the user already uses must not delete those links.
+    static func symlinkSnapshot(
+        in destination: URL,
+        fileManager: FileManager = .default
+    ) -> [String: String] {
+        guard let enumerator = fileManager.enumerator(
+            at: destination,
+            includingPropertiesForKeys: [.isSymbolicLinkKey],
+            options: []
+        ) else { return [:] }
+
+        var snapshot: [String: String] = [:]
+        for case let url as URL in enumerator {
+            let isLink = (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true
+            guard isLink else { continue }
+            snapshot[url.path] = (try? fileManager.destinationOfSymbolicLink(atPath: url.path)) ?? ""
+        }
+        return snapshot
+    }
+
     /// After extract, remove link members that resolve outside `destination`.
     /// Packages are walked too: a symlink inside a `.app` can still point outside.
     /// Directory symlinks are not followed; the link itself is checked.
+    /// `keeping` is the snapshot from before the tool ran. An unchanged link stays.
+    /// A link the archive added or replaced is still removed when it points outside.
     static func enforceExtractContainment(
         in destination: URL,
+        keeping preexisting: [String: String] = [:],
         fileManager: FileManager = .default
     ) throws {
         let base = destination.resolvingSymlinksInPath().standardizedFileURL
@@ -105,6 +130,10 @@ enum PathSafety {
         for case let url as URL in enumerator {
             let isLink = (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true
             if isLink {
+                let text = (try? fileManager.destinationOfSymbolicLink(atPath: url.path)) ?? ""
+                if preexisting[url.path] == text {
+                    continue
+                }
                 if symlinkEscapes(url, basePath: basePath, fileManager: fileManager) {
                     escaped.append(url)
                 }
@@ -164,15 +193,23 @@ enum PathSafety {
         let trimmed = base.trimmingCharacters(in: .whitespacesAndNewlines)
         let name = trimmed.isEmpty ? "Archive" : trimmed
         let first = parent.appendingPathComponent(name, isDirectory: true)
-        if !fileManager.fileExists(atPath: first.path) {
+        if !pathOccupiesName(first, fileManager: fileManager) {
             return first
         }
         for n in 2...9_999 {
             let candidate = parent.appendingPathComponent("\(name) \(n)", isDirectory: true)
-            if !fileManager.fileExists(atPath: candidate.path) {
+            if !pathOccupiesName(candidate, fileManager: fileManager) {
                 return candidate
             }
         }
         return parent.appendingPathComponent("\(name)-\(UUID().uuidString)", isDirectory: true)
+    }
+
+    /// A symlink occupies the name even when its target is missing. Do not follow it:
+    /// `fileExists` would, and a target on a dead mount can hang.
+    private static func pathOccupiesName(_ url: URL, fileManager: FileManager) -> Bool {
+        let isLink = (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true
+        if isLink { return true }
+        return fileManager.fileExists(atPath: url.path)
     }
 }

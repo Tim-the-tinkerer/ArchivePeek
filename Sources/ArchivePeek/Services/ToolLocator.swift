@@ -150,8 +150,13 @@ enum ToolLocator {
         fileManager: FileManager
     ) -> Bool {
         guard fileManager.fileExists(atPath: destination.path) else { return true }
-        guard let sourceDate = try? source.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
-              let destDate = try? destination.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate else {
+        let sourceValues = try? source.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
+        let destValues = try? destination.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
+        if sourceValues?.fileSize != destValues?.fileSize {
+            return true
+        }
+        guard let sourceDate = sourceValues?.contentModificationDate,
+              let destDate = destValues?.contentModificationDate else {
             return true
         }
         return sourceDate > destDate

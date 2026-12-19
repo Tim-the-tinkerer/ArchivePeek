@@ -3,6 +3,7 @@ import Foundation
 enum CompressionSupport {
     static func isApplicationBundle(_ url: URL, fileManager: FileManager = .default) -> Bool {
         guard url.pathExtension.lowercased() == "app" else { return false }
+        if isSymbolicLink(url) { return false }
         var isDirectory: ObjCBool = false
         return fileManager.fileExists(atPath: url.path, isDirectory: &isDirectory) && isDirectory.boolValue
     }
@@ -40,12 +41,6 @@ enum CompressionSupport {
         return "Compressing \(label)…"
     }
 
-    static func formattedSourceSize(_ sources: [URL], fileManager: FileManager = .default) -> String {
-        let bytes = totalSourceBytes(sources, fileManager: fileManager)
-        guard bytes > 0 else { return "" }
-        return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
-    }
-
     static func totalSourceBytes(_ sources: [URL], fileManager: FileManager = .default) -> Int64 {
         var total: Int64 = 0
         for source in sources {
@@ -55,6 +50,8 @@ enum CompressionSupport {
     }
 
     private static func byteCount(at url: URL, fileManager: FileManager) -> Int64 {
+        // A selected symlink is stored as a link. Do not stat or walk its target.
+        if isSymbolicLink(url) { return 0 }
         var isDirectory: ObjCBool = false
         guard fileManager.fileExists(atPath: url.path, isDirectory: &isDirectory) else { return 0 }
 
@@ -121,18 +118,21 @@ enum CompressionSupport {
                 throw ArchiveError.cancelled
             }
 
-            var isDirectory: ObjCBool = false
-            // fileExists follows symlinks for the isDirectory check; also accept plain symlinks.
-            let exists = fileManager.fileExists(atPath: source.path, isDirectory: &isDirectory)
-                || ((try? source.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true)
-            guard exists else {
-                throw ArchiveError.entryNotFound(source.lastPathComponent)
+            // Check the link before fileExists. fileExists follows the target and can
+            // hang when that target is a directory on a dead mount.
+            let isSymlink = isSymbolicLink(source)
+            var isDirectory = false
+            if !isSymlink {
+                var directoryFlag: ObjCBool = false
+                guard fileManager.fileExists(atPath: source.path, isDirectory: &directoryFlag) else {
+                    throw ArchiveError.entryNotFound(source.lastPathComponent)
+                }
+                isDirectory = directoryFlag.boolValue
             }
 
             if shouldOmitFromArchive(source.lastPathComponent, exclusions: exclusions) { continue }
 
             let destination = stagingRoot.appendingPathComponent(source.lastPathComponent)
-            let isSymlink = (try? source.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true
             let label = source.lastPathComponent
             // Avoid size walks here: they re-enumerate huge trees and can resolve symlink targets.
             onProgress?(CompressionProgressUpdate(
@@ -148,7 +148,7 @@ enum CompressionSupport {
             } else {
                 // Whole-tree copy preserves packages, symlinks, empty dirs, and hidden project files.
                 try copyCompressItem(from: source, to: destination, fileManager: fileManager)
-                if isDirectory.boolValue {
+                if isDirectory {
                     try pruneStagedTree(destination, exclusions: exclusions, fileManager: fileManager)
                 }
             }
@@ -290,11 +290,18 @@ enum CompressionSupport {
         return Context(workingDirectory: commonDirectory, itemNames: itemNames)
     }
 
-    /// `fileExists` follows links and returns false for a dangling symlink.
-    /// Staging still copies that link text, so compress must accept it.
+    /// `fileExists` follows links. A link to a directory on a dead mount can hang,
+    /// and a dangling link looks missing. The link itself is enough to compress.
     private static func sourceExists(_ url: URL, fileManager: FileManager) -> Bool {
-        if fileManager.fileExists(atPath: url.path) { return true }
-        return (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true
+        if isSymbolicLink(url) { return true }
+        return fileManager.fileExists(atPath: url.path)
+    }
+
+    /// True when this path is already a file, folder, or symlink.
+    /// A symlink counts without following it, including when the target is missing.
+    private static func pathOccupiesName(_ url: URL, fileManager: FileManager) -> Bool {
+        if isSymbolicLink(url) { return true }
+        return fileManager.fileExists(atPath: url.path)
     }
 
     /// Relative item names with cwd at the nearest common parent — how macOS zip expects paths.
@@ -400,7 +407,9 @@ enum CompressionSupport {
         let baseName: String
         if sources.count == 1 {
             let source = sources[0]
-            if isApplicationBundle(source) {
+            if isSymbolicLink(source) {
+                baseName = source.deletingPathExtension().lastPathComponent
+            } else if isApplicationBundle(source) {
                 baseName = source.deletingPathExtension().lastPathComponent
             } else {
                 var isDirectory: ObjCBool = false
@@ -424,7 +433,9 @@ enum CompressionSupport {
         fileManager: FileManager = .default
     ) -> URL {
         let initial = directory.appendingPathComponent(proposedName)
-        guard fileManager.fileExists(atPath: initial.path) else { return initial }
+        if !pathOccupiesName(initial, fileManager: fileManager) {
+            return initial
+        }
 
         let fullExt = format?.outputExtension(comicBookZip: comicBookZip) ?? ""
         let base: String
@@ -440,7 +451,7 @@ enum CompressionSupport {
 
         for index in 2...999 {
             let candidate = directory.appendingPathComponent("\(base) \(index)\(suffix)")
-            if !fileManager.fileExists(atPath: candidate.path) {
+            if !pathOccupiesName(candidate, fileManager: fileManager) {
                 return candidate
             }
         }
@@ -677,7 +688,6 @@ enum CompressionSupport {
     /// Volumes that a split create would replace next to `finalBase` (`Backup.7z` → `Backup.7z.001`, …).
     static func existingSplitDestinations(
         for finalBase: URL,
-        format: CompressFormat,
         fileManager: FileManager = .default
     ) -> [URL] {
         var urls: [URL] = []
@@ -906,6 +916,7 @@ enum CompressionSupport {
         )
 
         for source in sources {
+            if isSymbolicLink(source) { continue }
             var isDirectory: ObjCBool = false
             guard fileManager.fileExists(atPath: source.path, isDirectory: &isDirectory),
                   isDirectory.boolValue else { continue }
@@ -919,22 +930,6 @@ enum CompressionSupport {
             .map { relativePath(for: $0, from: context.workingDirectory) }
             .filter { !$0.isEmpty }
         return patterns
-    }
-
-    static func sevenZipExclusionArguments(
-        archive: URL,
-        sources: [URL],
-        fileManager: FileManager = .default
-    ) -> [String] {
-        var patterns = macMetadataSevenZipExclusions
-        // 7-Zip lets `*` cross `/`. Staging already applied the stricter match.
-        patterns += ArchiveExclusions.archiveToolPatterns(
-            for: AppSettings.customExclusionPatterns,
-            wildcards: false
-        )
-        patterns += nestedArchivePathsInsideSources(archive: archive, sources: sources, fileManager: fileManager)
-            .map(\.path)
-        return patterns.map { "-xr!\($0)" }
     }
 
     /// macOS junk plus Settings exclusions, as `7zz -xr!` switches.
@@ -1054,12 +1049,17 @@ enum CompressionSupport {
 
     static func sourcesIncludeDirectory(_ sources: [URL], fileManager: FileManager = .default) -> Bool {
         for source in sources {
+            if isSymbolicLink(source) { continue }
             var isDirectory: ObjCBool = false
             if fileManager.fileExists(atPath: source.path, isDirectory: &isDirectory), isDirectory.boolValue {
                 return true
             }
         }
         return false
+    }
+
+    static func isSymbolicLink(_ url: URL) -> Bool {
+        (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true
     }
 
     private static func nestedArchivePathsMatchingOutput(

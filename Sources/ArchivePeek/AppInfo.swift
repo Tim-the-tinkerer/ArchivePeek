@@ -9,11 +9,11 @@ package enum AppInfo {
     static let githubLatestReleaseAPIURL = URL(string: "https://api.github.com/repos/Tim-the-tinkerer/ArchivePeek/releases/latest")!
 
     static var version: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.44"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.46"
     }
 
     static var build: String {
-        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "45"
+        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "47"
     }
 
     static var versionLabel: String {

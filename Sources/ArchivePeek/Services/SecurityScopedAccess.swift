@@ -79,23 +79,6 @@ package enum SecurityScopedAccess {
         }
     }
 
-    @discardableResult
-    static func begin(for urls: [URL]) -> [URL] {
-        var accessed: [URL] = []
-        for url in urls {
-            if url.startAccessingSecurityScopedResource() {
-                accessed.append(url)
-            }
-        }
-        return accessed
-    }
-
-    static func end(for urls: [URL]) {
-        for url in urls {
-            url.stopAccessingSecurityScopedResource()
-        }
-    }
-
     /// Capture bookmarks synchronously in an open/save panel or drop callback, before any async hop.
     package static func captureTokens(for urls: [URL]) -> [Token] {
         urls.map { url in
@@ -137,17 +120,16 @@ package enum SecurityScopedAccess {
     static func validateReadable(_ urls: [URL]) throws {
         let fileManager = FileManager.default
         for url in urls {
-            var isDirectory: ObjCBool = false
             let isSymlink = (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true
-            let exists = fileManager.fileExists(atPath: url.path, isDirectory: &isDirectory) || isSymlink
-            guard exists else {
-                throw ArchiveError.entryNotFound(url.lastPathComponent)
-            }
-            // Link text is enough. Check this before the directory branch: fileExists
-            // follows a symlink and would otherwise test the target (and can hang
-            // on a symlink to a directory on a dead mount).
+            // Link text is enough. Do not call fileExists on a symlink: it follows the
+            // target and can hang on a directory that lives on a dead mount.
             if isSymlink {
                 continue
+            }
+            var isDirectory: ObjCBool = false
+            let exists = fileManager.fileExists(atPath: url.path, isDirectory: &isDirectory)
+            guard exists else {
+                throw ArchiveError.entryNotFound(url.lastPathComponent)
             }
             // isReadableFile is flaky for directories on some volumes; accept search (x) bit too.
             if isDirectory.boolValue {

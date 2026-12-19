@@ -9,7 +9,13 @@ struct ArchiveFolderIndex: Sendable {
         func insert(_ entry: ArchiveEntry, in folder: String, key: String) {
             var children = buckets[folder] ?? [:]
             if let existing = children[key] {
-                if existing.isDirectory && !entry.isDirectory {
+                if existing.isDirectory && entry.isDirectory {
+                    // A file listed before its folder builds a row with no date.
+                    // The folder member replaces that placeholder when it has a date.
+                    if existing.modified == nil, entry.modified != nil {
+                        children[key] = entry
+                    }
+                } else if existing.isDirectory && !entry.isDirectory {
                     children[key] = entry
                 }
             } else {

@@ -26,7 +26,7 @@ enum SplitArchive {
     private static let zipPieceExtension = try! NSRegularExpression(pattern: #"^z\d{2}$"#)
     private static let rarPieceExtension = try! NSRegularExpression(pattern: #"^r\d{2}$"#)
     private static let partName = try! NSRegularExpression(
-        pattern: #"^(.+)\.part(\d+)\.(rar|7z|zip)$"#,
+        pattern: #"^(.+)\.(part)(\d+)\.(rar|7z|zip)$"#,
         options: [.caseInsensitive]
     )
 
@@ -92,16 +92,20 @@ enum SplitArchive {
     ) -> SplitArchiveSet? {
         guard let match = firstMatch(partName, in: name) else { return nil }
         let stem = string(in: name, match: match, group: 1)
-        let ext = string(in: name, match: match, group: 3).lowercased()
-        let width = string(in: name, match: match, group: 2).count
+        let partWord = string(in: name, match: match, group: 2)
+        let digits = string(in: name, match: match, group: 3)
+        // Keep the opened file's spelling. On a case-sensitive volume, Set.PART1.RAR
+        // is not Set.part1.rar, and a lowercased search misses the set.
+        let ext = string(in: name, match: match, group: 4)
+        let width = digits.count
         let pattern = try? NSRegularExpression(
-            pattern: "^\(NSRegularExpression.escapedPattern(for: stem))\\.part(\\d+)\\.\(NSRegularExpression.escapedPattern(for: ext))$",
+            pattern: "^\(NSRegularExpression.escapedPattern(for: stem))\\.\(NSRegularExpression.escapedPattern(for: partWord))(\\d+)\\.\(NSRegularExpression.escapedPattern(for: ext))$",
             options: nameOptions(in: directory)
         )
         let found = listedMatches(pattern, in: directory, fileManager: fileManager) { text, match in
             Int(string(in: text, match: match, group: 1))
         }
-        let firstName = "\(stem).part\(padded(1, width: max(width, 1))).\(ext)"
+        let firstName = "\(stem).\(partWord)\(padded(1, width: max(width, 1))).\(ext)"
         let first = existingFile(named: firstName, in: directory, fileManager: fileManager)
             ?? directory.appendingPathComponent(firstName)
         let volumes = found.map(\.url).sorted {
@@ -158,22 +162,31 @@ enum SplitArchive {
         in directory: URL,
         fileManager: FileManager
     ) -> SplitArchiveSet? {
-        let ext = (name as NSString).pathExtension.lowercased()
+        let extOriginal = (name as NSString).pathExtension
+        let ext = extOriginal.lowercased()
         let stem: String
+        let pieceMark: String
         if matches(zipPieceExtension, ext) {
-            stem = String(name.dropLast(ext.count + 1))
-        } else if ext == "zip",
-                  existingFile(named: String(name.dropLast(4)) + ".z01", in: directory, fileManager: fileManager) != nil {
-            stem = String(name.dropLast(4))
+            stem = String(name.dropLast(extOriginal.count + 1))
+            pieceMark = String(extOriginal.prefix(1))
+        } else if ext == "zip" {
+            stem = String(name.dropLast(extOriginal.count + 1))
+            pieceMark = extOriginal.first?.isUppercase == true ? "Z" : "z"
+            guard existingFile(
+                named: "\(stem).\(pieceMark)01",
+                in: directory,
+                fileManager: fileManager
+            ) != nil else { return nil }
         } else {
             return nil
         }
-        guard !stem.isEmpty else { return nil }
-        let zipName = "\(stem).zip"
+        guard !stem.isEmpty, !pieceMark.isEmpty else { return nil }
+        let zipExt = pieceMark == pieceMark.uppercased(with: Locale(identifier: "en_US_POSIX")) ? "ZIP" : "zip"
+        let zipName = "\(stem).\(zipExt)"
         let first = existingFile(named: zipName, in: directory, fileManager: fileManager)
             ?? directory.appendingPathComponent(zipName)
         let pattern = try? NSRegularExpression(
-            pattern: "^\(NSRegularExpression.escapedPattern(for: stem))\\.z(\\d{2})$",
+            pattern: "^\(NSRegularExpression.escapedPattern(for: stem))\\.\(NSRegularExpression.escapedPattern(for: pieceMark))(\\d{2})$",
             options: nameOptions(in: directory)
         )
         let pieces = listedMatches(pattern, in: directory, fileManager: fileManager) { text, match in
@@ -198,23 +211,32 @@ enum SplitArchive {
         in directory: URL,
         fileManager: FileManager
     ) -> SplitArchiveSet? {
-        let ext = (name as NSString).pathExtension.lowercased()
+        let extOriginal = (name as NSString).pathExtension
+        let ext = extOriginal.lowercased()
         let stem: String
+        let pieceMark: String
         if matches(rarPieceExtension, ext) {
-            stem = String(name.dropLast(ext.count + 1))
-        } else if ext == "rar",
-                  existingFile(named: String(name.dropLast(4)) + ".r00", in: directory, fileManager: fileManager) != nil {
-            stem = String(name.dropLast(4))
+            stem = String(name.dropLast(extOriginal.count + 1))
+            pieceMark = String(extOriginal.prefix(1))
+        } else if ext == "rar" {
+            stem = String(name.dropLast(extOriginal.count + 1))
+            pieceMark = extOriginal.first?.isUppercase == true ? "R" : "r"
+            guard existingFile(
+                named: "\(stem).\(pieceMark)00",
+                in: directory,
+                fileManager: fileManager
+            ) != nil else { return nil }
         } else {
             return nil
         }
-        guard !stem.isEmpty else { return nil }
+        guard !stem.isEmpty, !pieceMark.isEmpty else { return nil }
         if firstMatch(partName, in: name) != nil { return nil }
-        let rarName = "\(stem).rar"
+        let rarExt = pieceMark == pieceMark.uppercased(with: Locale(identifier: "en_US_POSIX")) ? "RAR" : "rar"
+        let rarName = "\(stem).\(rarExt)"
         let first = existingFile(named: rarName, in: directory, fileManager: fileManager)
             ?? directory.appendingPathComponent(rarName)
         let pattern = try? NSRegularExpression(
-            pattern: "^\(NSRegularExpression.escapedPattern(for: stem))\\.r(\\d{2})$",
+            pattern: "^\(NSRegularExpression.escapedPattern(for: stem))\\.\(NSRegularExpression.escapedPattern(for: pieceMark))(\\d{2})$",
             options: nameOptions(in: directory)
         )
         let pieces = listedMatches(pattern, in: directory, fileManager: fileManager) { text, match in
@@ -300,6 +322,11 @@ enum SplitArchive {
         return items.first {
             $0.lastPathComponent.lowercased(with: Locale(identifier: "en_US_POSIX")) == lower
         }?.standardizedFileURL
+    }
+
+    static func sameVolumePath(_ lhs: String, _ rhs: String, volumeOf url: URL) -> Bool {
+        if volumeIsCaseSensitive(url) { return lhs == rhs }
+        return lhs.compare(rhs, options: [.caseInsensitive, .literal]) == .orderedSame
     }
 
     private static func nameOptions(in directory: URL) -> NSRegularExpression.Options {

@@ -70,6 +70,8 @@ enum TarCompressBackend {
         }
         arguments.append("-C")
         arguments.append(context.workingDirectory.path)
+        // Names such as `-secret.txt` are options unless parsing stops first.
+        arguments.append("--")
         arguments.append(contentsOf: context.itemNames)
 
         if handle?.wasCancelled == true { throw ArchiveError.cancelled }

@@ -1,7 +1,6 @@
 import Foundation
 
 enum ZipArchiveLister {
-    private static let localHeaderSignature: UInt32 = 0x04034b50
     private static let centralDirectorySignature: UInt32 = 0x02014b50
     private static let endOfCentralDirectorySignature: UInt32 = 0x06054b50
     private static let zip64EndOfCentralDirectoryLocatorSignature: UInt32 = 0x07064b50
@@ -32,7 +31,16 @@ enum ZipArchiveLister {
             throw ArchiveError.zipRequiresSevenZip
         }
 
-        try handle.seek(toOffset: UInt64(centralDirectoryOffset))
+        // A size that runs past EOF used to be reserved before the read failed.
+        // 0xFFFFFFFE is not the Zip64 marker, and it must not allocate gigabytes.
+        let cdOffset = UInt64(centralDirectoryOffset)
+        let cdSize = UInt64(centralDirectorySize)
+        let (cdEnd, overflow) = cdOffset.addingReportingOverflow(cdSize)
+        if cdOffset > fileSize || overflow || cdEnd > fileSize {
+            throw ArchiveError.zipRequiresSevenZip
+        }
+
+        try handle.seek(toOffset: cdOffset)
         let centralDirectory = try readExactly(from: handle, count: Int(centralDirectorySize))
 
         var entries: [ArchiveEntry] = []
@@ -48,6 +56,8 @@ enum ZipArchiveLister {
                 hasEncryptedEntries = true
             }
             var compressionMethod = readUInt16(centralDirectory, at: offset + 10)
+            let dosTime = readUInt16(centralDirectory, at: offset + 12)
+            let dosDate = readUInt16(centralDirectory, at: offset + 14)
 
             var uncompressedSize = Int64(readUInt32(centralDirectory, at: offset + 24))
             var compressedSize = Int64(readUInt32(centralDirectory, at: offset + 20))
@@ -71,8 +81,9 @@ enum ZipArchiveLister {
 
             let extraStart = nameEnd
             let extraEnd = extraStart + extraFieldLength
+            // Copy so the extra field's indices start at 0. A Data slice keeps the parent's indices.
             let extra = extraEnd <= centralDirectory.count
-                ? centralDirectory[extraStart..<extraEnd]
+                ? Data(centralDirectory[extraStart..<extraEnd])
                 : Data()
             if uncompressedSize == 0xFFFF_FFFF || compressedSize == 0xFFFF_FFFF {
                 if let zip64 = parseZip64Extra(extra) {
@@ -88,6 +99,8 @@ enum ZipArchiveLister {
             if compressionMethod == 99, let inner = aesCompressionMethod(in: extra) {
                 compressionMethod = inner
             }
+            // Extended Timestamp (0x5455) is UTC. The DOS fields are local time at a 2-second resolution.
+            let modified = unixModificationDate(in: extra) ?? dosModificationDate(time: dosTime, date: dosDate)
 
             // DOS dir bit (0x10) and Unix mode in high 16 bits (S_IFDIR = 0040000).
             let unixMode = (externalAttributes >> 16) & 0o170000
@@ -100,7 +113,7 @@ enum ZipArchiveLister {
                     isDirectory: isDirectory,
                     uncompressedSize: isDirectory ? 0 : uncompressedSize,
                     compressedSize: isDirectory ? nil : compressedSize,
-                    modified: nil,
+                    modified: modified,
                     compressionMethod: isDirectory ? nil : methodName(for: compressionMethod)
                 )
             )
@@ -110,6 +123,15 @@ enum ZipArchiveLister {
 
         if hasEncryptedEntries {
             throw ArchiveError.passwordRequired
+        }
+
+        // The entry count can be smaller than the directory. Stopping there would hide a
+        // later member from Extract All's path check. Extra records past the claimed count
+        // go to 7-Zip. A listing truncated at maxEntries is not this case.
+        if entries.count >= entryCount,
+           offset + 4 <= centralDirectory.count,
+           readUInt32(centralDirectory, at: offset) == centralDirectorySignature {
+            throw ArchiveError.zipRequiresSevenZip
         }
 
         // If the central directory claims more records than we could parse cleanly, prefer 7-Zip
@@ -170,6 +192,51 @@ enum ZipArchiveLister {
         case 99: return "AES"
         default: return "Method \(code)"
         }
+    }
+
+    /// Info-ZIP extended timestamp. The central-directory form is a flag byte plus the mtime.
+    private static func unixModificationDate(in extra: Data) -> Date? {
+        var offset = 0
+        while offset + 4 <= extra.count {
+            let headerID = readUInt16(extra, at: offset)
+            let dataSize = Int(readUInt16(extra, at: offset + 2))
+            let dataStart = offset + 4
+            let dataEnd = dataStart + dataSize
+            guard dataEnd <= extra.count else { break }
+            if headerID == 0x5455, dataSize >= 5, (extra[dataStart] & 0x01) != 0 {
+                let seconds = readUInt32(extra, at: dataStart + 1)
+                return Date(timeIntervalSince1970: TimeInterval(seconds))
+            }
+            offset = dataEnd
+        }
+        return nil
+    }
+
+    /// MS-DOS time and date from the central directory. Both zero means the archive stored no time.
+    private static func dosModificationDate(time: UInt16, date: UInt16) -> Date? {
+        if time == 0, date == 0 { return nil }
+        let second = Int(time & 0x1F) * 2
+        let minute = Int((time >> 5) & 0x3F)
+        let hour = Int((time >> 11) & 0x1F)
+        let day = Int(date & 0x1F)
+        let month = Int((date >> 5) & 0x0F)
+        let year = Int(date >> 9) + 1980
+        guard (1...12).contains(month),
+              (1...31).contains(day),
+              (0...23).contains(hour),
+              (0...59).contains(minute),
+              (0...58).contains(second) else { return nil }
+
+        var components = DateComponents()
+        components.calendar = Calendar(identifier: .gregorian)
+        components.timeZone = TimeZone.current
+        components.year = year
+        components.month = month
+        components.day = day
+        components.hour = hour
+        components.minute = minute
+        components.second = second
+        return components.date
     }
 
     /// WinZip AES extra field 0x9901 stores the compression method that was wrapped.

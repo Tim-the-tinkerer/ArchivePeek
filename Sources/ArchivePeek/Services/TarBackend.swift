@@ -223,12 +223,26 @@ enum TarBackend {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
 
-        let formats = ["MMM d HH:mm:ss", "MMM d HH:mm", "MMM d yyyy"]
-        for format in formats {
+        let withYear = ["MMM d HH:mm:ss yyyy", "MMM d HH:mm yyyy", "MMM d yyyy"]
+        for format in withYear {
             formatter.dateFormat = format
             if let date = formatter.date(from: normalized) {
                 return date
             }
+        }
+
+        // bsdtar omits the year for a recent file (`Dec 19 10:54`). Filling in year 2000 is wrong.
+        // If the current year puts that date more than six months ahead, it is last year's file.
+        let calendar = Calendar(identifier: .gregorian)
+        let now = Date()
+        let year = calendar.component(.year, from: now)
+        for format in ["MMM d HH:mm:ss yyyy", "MMM d HH:mm yyyy"] {
+            formatter.dateFormat = format
+            guard let parsed = formatter.date(from: normalized + " \(year)") else { continue }
+            if let horizon = calendar.date(byAdding: .month, value: 6, to: now), parsed > horizon {
+                return calendar.date(byAdding: .year, value: -1, to: parsed) ?? parsed
+            }
+            return parsed
         }
         return nil
     }

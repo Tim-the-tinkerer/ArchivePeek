@@ -184,20 +184,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
     }
 
-    func handleExternalWindowValue(_ value: String) {
-        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, trimmed != AppWindowID.main else { return }
-        if let url = URL(string: trimmed), url.scheme?.lowercased() == FinderServices.urlScheme {
-            FinderServices.log("WindowGroup action \(trimmed)")
-            _ = FinderServices.shared.handleActionURL(url)
-            return
-        }
-        if let fileURL = fileURL(fromExternalValue: trimmed) {
-            FinderServices.log("WindowGroup file \(fileURL.path)")
-            openFileFromFinder(fileURL)
-        }
-    }
-
     func openFileFromFinder(_ url: URL) {
         if url.scheme?.lowercased() == FinderServices.urlScheme {
             _ = FinderServices.shared.handleActionURL(url)
@@ -227,17 +213,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else {
             pendingOpenURL = fileURL
         }
-    }
-
-    private func fileURL(fromExternalValue value: String) -> URL? {
-        if let url = URL(string: value), url.isFileURL {
-            return url.standardizedFileURL
-        }
-        if value.hasPrefix("/") {
-            let url = URL(fileURLWithPath: value)
-            return FileManager.default.fileExists(atPath: url.path) ? url.standardizedFileURL : nil
-        }
-        return nil
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {

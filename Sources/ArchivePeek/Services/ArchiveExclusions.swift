@@ -70,7 +70,11 @@ enum ArchiveExclusions {
             // zip, bsdtar, and 7-Zip let `*` cross `/`. A pattern such as `src/*.swift`
             // would then drop `src/Util/main.swift`. Staging already applied the
             // stricter match, so those tools only receive literal patterns.
-            if !wildcards && (display.contains("*") || display.contains("?")) { continue }
+            // zip and bsdtar treat `[` `]` as a character class. Staging already applied the literal match.
+            if !wildcards
+                && (display.contains("*") || display.contains("?") || display.contains("[") || display.contains("]")) {
+                continue
+            }
             for pattern in expandToolPattern(display) {
                 let key = pattern.lowercased(with: Locale(identifier: "en_US_POSIX"))
                 if seen.insert(key).inserted {

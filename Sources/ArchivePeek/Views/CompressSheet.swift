@@ -288,6 +288,9 @@ struct CompressSheet: View {
     }
 
     private func iconName(for url: URL) -> String {
+        if CompressionSupport.isSymbolicLink(url) {
+            return "link"
+        }
         if CompressionSupport.isApplicationBundle(url) {
             return "app.fill"
         }

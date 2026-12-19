@@ -224,7 +224,9 @@ enum DmgCompressBackend {
 
     private static func addApplicationsShortcut(to folder: URL) throws {
         let applicationsLink = folder.appendingPathComponent("Applications")
-        if FileManager.default.fileExists(atPath: applicationsLink.path) {
+        let nameTaken = CompressionSupport.isSymbolicLink(applicationsLink)
+            || FileManager.default.fileExists(atPath: applicationsLink.path)
+        if nameTaken {
             // Never silently delete a real staged item named Applications.
             throw ArchiveError.commandFailed(
                 "App installer layout needs a free top-level name \"Applications\" for the Applications folder shortcut. Rename or remove that item from the selection, then try again."

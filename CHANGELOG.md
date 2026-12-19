@@ -2,6 +2,38 @@
 
 All notable changes to ArchivePeek are documented in this file.
 
+## [1.0.46] — 2026-12-19
+
+### Fixed
+- **ZIP dates** — the Modified column shows the time stored in a ZIP, including folders.
+- **Same name** — a file and a folder that share a name stay two items when extracting or removing.
+- **Folder dates** — a folder keeps its modification time when a file inside it is listed first.
+- **Busy state** — opening another archive while creating, adding, or removing no longer leaves the window busy or replaces the new archive’s status.
+- **Extract to Folder** — cancelling or failing that extract removes the empty folder, so the next one is not named “Name 2”.
+- **Symlinks** — choosing an archive name, an extract folder, or the files to compress no longer follows a symlink. A link whose target is missing still counts as a real item.
+
+### Changed
+- **Unused code** — removed helpers nothing called. That includes the old security-scope begin/end pair, the unused Finder window handler, an unused archive-type export, and leftover listing and compression helpers. Opening, browsing, extracting, and creating archives are unchanged.
+
+## [1.0.45] — 2026-12-19
+
+### Fixed
+- **Symlinks** — preparing an archive, Finder Create, and the compress sheet no longer follow a selected symlink. A link whose target is on a dead mount no longer hangs the app. The link itself is still stored.
+- **Cancel** — cancelling a TAR listing no longer starts a second listing, and cancelling a folder extract still removes links that point outside the destination.
+- **Busy state** — closing an archive while creating, adding, or removing files no longer leaves the window stuck as busy. Opening another archive closes Quick Look.
+- **Finder Extract Here** — cancelling, failing, or asking for a password removes the empty folder, so the next extract is not named “Name 2”.
+- **Drag out** — a finished drag no longer drops a file from an archive that was already closed.
+- **Store** — ZIP Store is written with zip’s store method.
+- **Single-file compression** — gzip, bzip2, and xz follow one selected symlink and compress that file. ZIP, 7z, and tar still store the link.
+- **Dash names** — creating a tar or zip keeps a member such as `-secret.txt`.
+- **Exclusions** — a literal name that contains `[` or `]` is not handed to zip or tar as a character class.
+- **Member names** — a backslash in a name is passed back to 7-Zip as listed. An extract that matches nothing is reported as a failure.
+- **Folders** — 7-Zip rows marked `DA` or `HD` stay folders, so the method column stays blank.
+- **Extract into an existing folder** — links that were already there are left in place. A link the archive adds that points outside the folder is still removed.
+- **ZIP listing** — a central directory that claims fewer files than it contains, or a size that runs past the end of the file, is listed with 7-Zip.
+- **Split volumes** — on a case-sensitive disk, `Set.PART1.RAR`, `Name.Z01`, and `Name.R00` still open with the rest of their set.
+- **Dates** — modification times from 7-Zip 26.06 and from bsdtar listings that omit the year are shown with the right date.
+
 ## [1.0.44] — 2026-11-29
 
 ### Changed

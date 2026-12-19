@@ -21,10 +21,6 @@ package final class FinderServices: NSObject {
     private static let pasteboardFlushQueue = DispatchQueue(label: "com.archivepeek.pbs-flush")
     private var deliverGeneration = 0
 
-    var hasPendingWork: Bool {
-        pendingExtract != nil || pendingCreate != nil
-    }
-
     package func takePendingExtract() -> (urls: [URL], tokens: [SecurityScopedAccess.Token])? {
         let value = pendingExtract
         pendingExtract = nil

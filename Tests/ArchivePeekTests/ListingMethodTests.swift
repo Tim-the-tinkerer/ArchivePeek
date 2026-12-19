@@ -39,6 +39,57 @@ final class ListingMethodTests: XCTestCase {
         XCTAssertEqual(methods, ["Deflate64", nil, "LZMA2:24", nil])
     }
 
+    func testWindowsDirectoryFlagsStayDirectories() {
+        let listing = """
+        Path = Archived
+        Size = 0
+        Method = Store
+        Folder = +
+        Attributes = DA
+
+        Path = Hidden
+        Size = 0
+        Method = Store
+        Folder = +
+        Attributes = HD
+
+        Path = notes.txt
+        Size = 4
+        Method = Deflate
+        Attributes = A -rw-r--r--
+        """
+        let entries = SevenZipBackend.parseListing(listing).entries
+        XCTAssertEqual(entries.map(\.isDirectory), [true, true, false])
+        XCTAssertNil(entries[0].compressionMethod)
+        XCTAssertNil(entries[1].compressionMethod)
+        XCTAssertEqual(entries[2].compressionMethod, "Deflate")
+    }
+
+    func testSevenZipFractionalModifiedDateMatchesTheWholeSecond() {
+        let listing = """
+        Path = a.txt
+        Size = 1
+        Modified = 2026-12-19 10:51:56.1350121
+        Attributes = A
+
+        Path = b.txt
+        Size = 1
+        Modified = 2026-12-19 10:51:56
+        Attributes = A
+
+        Path = a\\b.c
+        Size = 4
+        Encrypted = +
+        Attributes = A
+        """
+        let parsed = SevenZipBackend.parseListing(listing)
+        XCTAssertEqual(parsed.entries[0].modified, parsed.entries[1].modified)
+        XCTAssertNotNil(parsed.entries[0].modified)
+        XCTAssertEqual(parsed.entries[2].path, "a\\b.c")
+        XCTAssertFalse(parsed.entries[2].isDirectory)
+        XCTAssertEqual(parsed.encryptedSamplePath, "a\\b.c")
+    }
+
     func testFolderRowsKeepAFileMethod() {
         let entry = ArchiveEntry(
             path: "dir/a.txt",
@@ -53,6 +104,31 @@ final class ListingMethodTests: XCTestCase {
         XCTAssertNil(index.children(at: "").first?.compressionMethod)
     }
 
+    func testFolderDateSurvivesWhenAChildIsListedFirst() {
+        let modified = Date(timeIntervalSince1970: 1_700_000_000)
+        let child = ArchiveEntry(
+            path: "dir/a.txt",
+            isDirectory: false,
+            uncompressedSize: 4,
+            compressedSize: 2,
+            modified: modified,
+            compressionMethod: "Deflate"
+        )
+        let folder = ArchiveEntry(
+            path: "dir/",
+            isDirectory: true,
+            uncompressedSize: 0,
+            compressedSize: nil,
+            modified: modified,
+            compressionMethod: nil
+        )
+        let index = ArchiveFolderIndex(entries: [child, folder])
+        let row = index.children(at: "").first { $0.isDirectory }
+        XCTAssertEqual(row?.path, "dir/")
+        XCTAssertEqual(row?.modified, modified)
+        XCTAssertEqual(index.children(at: "dir").first?.compressionMethod, "Deflate")
+    }
+
     func testZipCentralDirectoryReportsStoreAndDeflate() throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("ArchivePeek-method-\(UUID().uuidString)", isDirectory: true)
@@ -62,11 +138,17 @@ final class ListingMethodTests: XCTestCase {
         let source = directory.appendingPathComponent("sample.txt")
         try Data(String(repeating: "hello deflate ", count: 400).utf8).write(to: source)
 
+        let stamp = Date(timeIntervalSince1970: 1_700_000_000)
+        try FileManager.default.setAttributes([.modificationDate: stamp], ofItemAtPath: source.path)
+
         let stored = directory.appendingPathComponent("stored.zip")
         try zip(level: 0, archive: stored, source: source, directory: directory)
-        let storedMethod = try ZipArchiveLister.entries(at: stored, maxEntries: 20)
-            .first { !$0.isDirectory }?.compressionMethod
-        XCTAssertEqual(storedMethod, "Store")
+        let storedFile = try XCTUnwrap(
+            ZipArchiveLister.entries(at: stored, maxEntries: 20).first { !$0.isDirectory }
+        )
+        XCTAssertEqual(storedFile.compressionMethod, "Store")
+        let listed = try XCTUnwrap(storedFile.modified)
+        XCTAssertEqual(listed.timeIntervalSince(stamp), 0, accuracy: 2)
 
         let deflated = directory.appendingPathComponent("deflated.zip")
         try zip(level: 9, archive: deflated, source: source, directory: directory)

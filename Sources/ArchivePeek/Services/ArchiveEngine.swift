@@ -308,7 +308,9 @@ enum ArchiveEngine {
         // The switch is nil at Store, so level 0 stays on those tools.
         let writesDeflate64 = format.isZip
             && zipMethod.sevenZipArgument(compressionLevel: compressionLevel) != nil
+        // ditto --zlibCompressionLevel 0 still writes Deflate. Store uses /usr/bin/zip -0.
         let useDitto = format == .zip
+            && compressionLevel > 0
             && !writesDeflate64
             && noPassword
             && !splitting
@@ -393,7 +395,7 @@ enum ArchiveEngine {
     private static func resolvedArchiveFile(_ url: URL) throws -> URL {
         let standardized = url.standardizedFileURL
         let canonical = ArchiveFormatCatalog.canonicalArchiveURL(for: standardized)
-        if canonical.path.compare(standardized.path, options: [.caseInsensitive, .literal]) != .orderedSame,
+        if !SplitArchive.sameVolumePath(canonical.path, standardized.path, volumeOf: standardized),
            !FileManager.default.fileExists(atPath: canonical.path) {
             throw ArchiveError.splitFirstVolumeMissing(canonical.lastPathComponent)
         }
@@ -524,6 +526,9 @@ enum ArchiveEngine {
                     entries = try TarBackend.list(at: archive, maxEntries: listLimit, handle: handle)
                     note = nil
                 } catch {
+                    if let archiveError = error as? ArchiveError, case .cancelled = archiveError {
+                        throw archiveError
+                    }
                     guard ToolLocator.isSevenZipAvailable else { throw error }
                     entries = try SevenZipBackend.list(
                         at: archive,
@@ -601,6 +606,7 @@ enum ArchiveEngine {
         let archive = try resolvedArchiveFile(archive)
 
         let backend = ArchiveFormatCatalog.preferredBackend(for: archive)
+        let keptLinks = PathSafety.symlinkSnapshot(in: destination)
         var toolError: Error?
         do {
             switch backend {
@@ -655,7 +661,7 @@ enum ArchiveEngine {
         } catch {
             toolError = error
         }
-        try finishExtract(toolError: toolError, destination: destination)
+        try finishExtract(toolError: toolError, destination: destination, keeping: keptLinks)
     }
 
     private static func extractAllSynchronously(
@@ -679,6 +685,7 @@ enum ArchiveEngine {
 
         let source = listing.archiveURL
         let backend = ArchiveFormatCatalog.preferredBackend(for: source)
+        let keptLinks = PathSafety.symlinkSnapshot(in: destination)
         var toolError: Error?
         do {
             switch backend {
@@ -715,15 +722,20 @@ enum ArchiveEngine {
         } catch {
             toolError = error
         }
-        try finishExtract(toolError: toolError, destination: destination)
+        try finishExtract(toolError: toolError, destination: destination, keeping: keptLinks)
     }
 
     /// Remove links that point outside the destination even when the tool failed partway through.
     /// The tool's error is the one the user sees. Containment still runs first so those links are gone.
-    private static func finishExtract(toolError: Error?, destination: URL) throws {
+    /// Links that were already in the folder, and were not replaced, stay.
+    private static func finishExtract(
+        toolError: Error?,
+        destination: URL,
+        keeping preexisting: [String: String]
+    ) throws {
         var containmentError: Error?
         do {
-            try PathSafety.enforceExtractContainment(in: destination)
+            try PathSafety.enforceExtractContainment(in: destination, keeping: preexisting)
         } catch {
             containmentError = error
         }
@@ -894,6 +906,11 @@ enum ArchiveEngine {
             }
         } catch {
             toolError = error
+        }
+
+        if let archiveError = toolError as? ArchiveError, case .cancelled = archiveError {
+            try? PathSafety.enforceExtractContainment(in: tempRoot)
+            throw archiveError
         }
 
         var isDirectory: ObjCBool = false

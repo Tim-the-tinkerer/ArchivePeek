@@ -63,7 +63,11 @@ enum ZipCompressBackend {
             arguments.append("-r")
         }
         arguments.append(destination.workURL.standardizedFileURL.path)
-        arguments.append(contentsOf: context.itemNames)
+        // `zip` treats a name starting with `-` as a switch. `./` keeps it a member.
+        // Do not insert `--` here: the `-x` exclusions below must stay switches.
+        arguments.append(contentsOf: context.itemNames.map { name in
+            name.hasPrefix("-") ? "./\(name)" : name
+        })
         for pattern in CompressionSupport.zipExclusionPatterns(
             archive: destination.finalURL,
             sources: workSources,

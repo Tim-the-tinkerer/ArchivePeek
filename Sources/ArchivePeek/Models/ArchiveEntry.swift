@@ -12,14 +12,20 @@ struct ArchiveEntry: Identifiable, Hashable, Sendable {
 
     var id: String { path }
 
+    /// Keys that identify this member in the open archive.
+    /// A folder is only the path with a trailing slash. The bare name belongs to a file,
+    /// so `Readme` and `Readme/` stay two members.
+    var lookupKeys: [String] {
+        if isDirectory {
+            let folder = path.hasSuffix("/") ? path : path + "/"
+            return [folder]
+        }
+        return [path]
+    }
+
     var displayName: String {
         let normalized = path.hasSuffix("/") ? String(path.dropLast()) : path
         return (normalized as NSString).lastPathComponent
-    }
-
-    var parentPath: String {
-        let normalized = path.hasSuffix("/") ? String(path.dropLast()) : path
-        return (normalized as NSString).deletingLastPathComponent
     }
 
     var normalizedPath: String {

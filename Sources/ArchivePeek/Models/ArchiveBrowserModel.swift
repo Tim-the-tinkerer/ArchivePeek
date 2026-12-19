@@ -58,6 +58,8 @@ package final class ArchiveBrowserModel: ObservableObject {
     private var dragOutHandles: [String: ProcessRunner.Handle] = [:]
     private var compressAccessTokens: [SecurityScopedAccess.Token] = []
     private var compressGeneration = 0
+    /// True while Create Archive holds `compressAccessTokens` and must release them if the job is cancelled by closing.
+    private var compressOwnsAccess = false
     private var pendingFinderExtract = false
     private var pendingFinderExtractURL: URL?
     private var pendingFinderExtractRest: [URL] = []
@@ -93,10 +95,6 @@ package final class ArchiveBrowserModel: ObservableObject {
         archiveURL != nil
     }
 
-    var isViewingArchive: Bool {
-        isBrowsingArchive || needsPassword
-    }
-
     var canMutateOpenArchive: Bool {
         listing != nil
             && archiveURL.map { ArchiveFormatCatalog.supportsMutation($0) } == true
@@ -129,6 +127,14 @@ package final class ArchiveBrowserModel: ObservableObject {
         compressGeneration += 1
         previewGeneration += 1
         isPreviewing = false
+        if isCompressing {
+            isCompressing = false
+            compressionHandle = nil
+            if compressOwnsAccess {
+                compressOwnsAccess = false
+                releaseCompressAccess()
+            }
+        }
         clearDragOutCache()
         QLPreviewPanel.shared()?.orderOut(nil)
         QuickLookCoordinator.shared.previewURL = nil
@@ -163,8 +169,23 @@ package final class ArchiveBrowserModel: ObservableObject {
         // Cancel extract/open/verify against the previous archive; loadArchive bumps loadGeneration.
         operationHandle?.cancel()
         compressionHandle?.cancel()
+        // Finder open and a drop do not go through the menus, which are disabled while busy.
+        // Retire the create, add, or remove the same way closing does, so its finish
+        // does not leave this archive busy or replace its status line.
+        compressGeneration += 1
+        if isCompressing {
+            isCompressing = false
+            compressionHandle = nil
+            if compressOwnsAccess {
+                compressOwnsAccess = false
+                releaseCompressAccess()
+            }
+        }
         operationGeneration += 1
         previewGeneration += 1
+        isPreviewing = false
+        QLPreviewPanel.shared()?.orderOut(nil)
+        QuickLookCoordinator.shared.previewURL = nil
         clearDragOutCache()
         releaseSecurityScopedAccess()
 
@@ -175,7 +196,7 @@ package final class ArchiveBrowserModel: ObservableObject {
             pendingFinderExtractURL = nil
             pendingFinderExtractRest = []
         }
-        if canonical.path.compare(standardized.path, options: [.caseInsensitive, .literal]) != .orderedSame,
+        if !SplitArchive.sameVolumePath(canonical.path, standardized.path, volumeOf: standardized),
            !FileManager.default.fileExists(atPath: canonical.path) {
             archiveURL = nil
             listing = nil
@@ -423,9 +444,10 @@ package final class ArchiveBrowserModel: ObservableObject {
     package func handleFinderCreate(_ urls: [URL], tokens: [SecurityScopedAccess.Token] = []) {
         FinderServices.log("handleFinderCreate \(urls.map(\.path).joined(separator: ", "))")
         let items = urls.map(\.standardizedFileURL).filter { url in
-            if FileManager.default.fileExists(atPath: url.path) { return true }
-            // Dangling symlinks are real items; fileExists follows the link and misses them.
-            return (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true
+            // A symlink is a real item even when the target is missing. Check that
+            // before fileExists, which follows the link and can hang on a dead mount.
+            if CompressionSupport.isSymbolicLink(url) { return true }
+            return FileManager.default.fileExists(atPath: url.path)
         }
         guard !items.isEmpty else {
             errorMessage = urls.isEmpty
@@ -510,6 +532,7 @@ package final class ArchiveBrowserModel: ObservableObject {
                 guard generation == operationGeneration else { return }
                 revealed.append(folder)
             } catch ArchiveError.passwordRequired {
+                removeDirectoryIfEmpty(folder)
                 guard generation == operationGeneration else { return }
                 pendingFinderExtract = true
                 pendingFinderExtractURL = source
@@ -524,10 +547,12 @@ package final class ArchiveBrowserModel: ObservableObject {
                 statusMessage = "Enter the password, then extraction continues."
                 return
             } catch ArchiveError.cancelled {
+                removeDirectoryIfEmpty(folder)
                 guard generation == operationGeneration else { return }
                 statusMessage = "Extraction cancelled."
                 return
             } catch {
+                removeDirectoryIfEmpty(folder)
                 guard generation == operationGeneration else { return }
                 errorMessage = error.localizedDescription
                 statusMessage = "Extraction failed."
@@ -540,6 +565,15 @@ package final class ArchiveBrowserModel: ObservableObject {
                 : "Extracted \(revealed.count) archives."
             NSWorkspace.shared.activateFileViewerSelecting(revealed)
         }
+    }
+
+    /// Finder Extract Here creates the folder before listing. A password prompt, cancel,
+    /// or failure should not leave that empty folder behind, or the next extract is named
+    /// “Name 2”. A partial extract is not empty and stays.
+    private func removeDirectoryIfEmpty(_ url: URL) {
+        guard let children = try? FileManager.default.contentsOfDirectory(atPath: url.path),
+              children.isEmpty else { return }
+        try? FileManager.default.removeItem(at: url)
     }
 
     package func handleDroppedURLs(_ urls: [URL]) {
@@ -633,12 +667,14 @@ package final class ArchiveBrowserModel: ObservableObject {
                     handle: handle
                 )
                 await MainActor.run {
+                    guard self.archiveURL == sourceArchive, self.dragOutHandles[key] === handle else { return }
                     self.dragOutPrepared[key] = extracted
                     self.dragOutTasks[key] = nil
                     self.clearDragHandle(handle, for: key)
                 }
             } catch {
                 await MainActor.run {
+                    guard self.archiveURL == sourceArchive, self.dragOutHandles[key] === handle else { return }
                     self.dragOutTasks[key] = nil
                     self.clearDragHandle(handle, for: key)
                 }
@@ -873,10 +909,7 @@ package final class ArchiveBrowserModel: ObservableObject {
             let destinationTokens = SecurityScopedAccess.captureTokens(for: [destination])
             Task { @MainActor in
                 if self.compressSplitVolume.isEnabled {
-                    let collisions = CompressionSupport.existingSplitDestinations(
-                        for: destination,
-                        format: format
-                    )
+                    let collisions = CompressionSupport.existingSplitDestinations(for: destination)
                     if !collisions.isEmpty {
                         let names = collisions.prefix(6).map(\.lastPathComponent).joined(separator: ", ")
                         let extra = collisions.count > 6 ? " and \(collisions.count - 6) more" : ""
@@ -1085,7 +1118,13 @@ package final class ArchiveBrowserModel: ObservableObject {
         }
 
         let succeeded = await extractAll(to: folder, destinationTokens: destinationTokens)
-        guard archiveURL == sourceArchive, succeeded else { return }
+        // Cancel, a password prompt, or a failed extract must not leave the empty
+        // folder behind, or the next extract is named “Name 2”. A partial extract stays.
+        if !succeeded {
+            removeDirectoryIfEmpty(folder)
+            return
+        }
+        guard archiveURL == sourceArchive else { return }
         statusMessage = "Extracted archive to \(folder.path)."
         NSWorkspace.shared.activateFileViewerSelecting([folder])
     }
@@ -1252,15 +1291,7 @@ package final class ArchiveBrowserModel: ObservableObject {
     }
 
     private func pathLookupKeys(for entry: ArchiveEntry) -> [String] {
-        let normalized = entry.normalizedPath
-        var keys: Set<String> = [entry.path, normalized, entry.id]
-        if entry.isDirectory {
-            keys.insert(normalized + "/")
-            if !entry.path.hasSuffix("/") {
-                keys.insert(entry.path + "/")
-            }
-        }
-        return Array(keys)
+        entry.lookupKeys
     }
 
     private func canonicalEntry(for entry: ArchiveEntry) -> ArchiveEntry {
@@ -1371,6 +1402,7 @@ package final class ArchiveBrowserModel: ObservableObject {
         )
 
         isCompressing = true
+        compressOwnsAccess = true
         progressOperationTitle = "Creating Archive"
         compressProgress = 0
         compressProgressMessage = "Compressing…"
@@ -1385,7 +1417,10 @@ package final class ArchiveBrowserModel: ObservableObject {
             if generation == compressGeneration {
                 isCompressing = false
                 compressionHandle = nil
-                releaseCompressAccess()
+                if compressOwnsAccess {
+                    compressOwnsAccess = false
+                    releaseCompressAccess()
+                }
             }
         }
 
@@ -1434,7 +1469,7 @@ package final class ArchiveBrowserModel: ObservableObject {
                 && !comicBookZip
                 && compressSplitVolume.isEnabled
             let createdVolumes = splitting
-                ? CompressionSupport.existingSplitDestinations(for: archiveDestination, format: compressFormat)
+                ? CompressionSupport.existingSplitDestinations(for: archiveDestination)
                 : []
             let createdName: String
             if createdVolumes.count > 1 {

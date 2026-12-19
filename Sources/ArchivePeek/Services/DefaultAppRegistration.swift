@@ -11,10 +11,6 @@ package enum DefaultAppRegistration {
         let succeeded: Bool
     }
 
-    static var exportedArchiveType: UTType? {
-        UTType(archiveTypeIdentifier)
-    }
-
     static func claimedDefaultTypeIdentifiers() -> [String] {
         var identifiers: Set<String> = [
             archiveTypeIdentifier,

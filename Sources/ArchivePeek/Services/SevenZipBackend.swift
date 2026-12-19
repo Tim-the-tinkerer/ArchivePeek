@@ -157,6 +157,7 @@ enum SevenZipBackend {
         let mode = preservePaths ? "x" : "e"
 
         try PathSafety.validateEntries(entries)
+        let keptLinks = PathSafety.symlinkSnapshot(in: destination)
 
         for entry in entries where !entry.isDirectory {
             if handle?.wasCancelled == true { throw ArchiveError.cancelled }
@@ -170,12 +171,17 @@ enum SevenZipBackend {
 
             let result = try ProcessRunner.run(executable: sevenZip, arguments: arguments, handle: handle)
             if result.wasCancelled { throw ArchiveError.cancelled }
+            let output = result.stdout + result.stderr
+            // A name that matches nothing still exits 0 and writes nothing.
+            if output.localizedCaseInsensitiveContains("no files to process") {
+                throw ArchiveError.commandFailed("7-Zip did not extract “\(entry.displayName)”.")
+            }
             guard result.exitCode == 0 else {
-                let message = (result.stderr + result.stdout).trimmingCharacters(in: .whitespacesAndNewlines)
+                let message = output.trimmingCharacters(in: .whitespacesAndNewlines)
                 throw mapFailure(message, fallback: "7-Zip extraction failed")
             }
             if extractionEscaped(entry, to: destination, preservePaths: preservePaths) {
-                try PathSafety.enforceExtractContainment(in: destination)
+                try PathSafety.enforceExtractContainment(in: destination, keeping: keptLinks)
             }
         }
         try PathSafety.createExtractedDirectories(entries, in: destination, preservePaths: preservePaths)
@@ -512,6 +518,19 @@ enum SevenZipBackend {
     ) throws {
         guard let sevenZip = ToolLocator.sevenZipPath else {
             throw ArchiveError.toolUnavailable("7-Zip")
+        }
+
+        var sources = sources
+        if format.requiresSingleFile, sources.count == 1, CompressionSupport.isSymbolicLink(sources[0]) {
+            // gzip, bzip2, and xz store the file the link names. ZIP, 7z, and tar keep the link.
+            let resolved = sources[0].resolvingSymlinksInPath().standardizedFileURL
+            var isDirectory: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: resolved.path, isDirectory: &isDirectory),
+                  !isDirectory.boolValue,
+                  !CompressionSupport.isSymbolicLink(resolved) else {
+                throw ArchiveError.commandFailed("\(format.label) archives can only contain a single file.")
+            }
+            sources = [resolved]
         }
 
         if format.requiresSingleFile {
@@ -894,10 +913,14 @@ enum SevenZipBackend {
             if line.hasPrefix("Attributes = ") {
                 let attributes = String(line.dropFirst("Attributes = ".count))
                     .trimmingCharacters(in: .whitespacesAndNewlines)
+                // The first token is the Windows flags: D, DA (directory + archive), HD (hidden).
+                // A posix mode such as drwxr-xr-x uses a lowercase d and is not this token.
+                let flags = attributes.split(whereSeparator: \.isWhitespace).first.map(String.init) ?? ""
                 currentIsDirectory = attributes == "D"
                     || attributes.hasPrefix("D_")
                     || attributes.hasPrefix("D ")
                     || attributes.contains(" D")
+                    || flags.contains("D")
                 sawAttributes = true
                 sawEntryBody = true
             }
@@ -908,9 +931,14 @@ enum SevenZipBackend {
     }
 
     private static func parseSevenZipDate(_ value: String) -> Date? {
+        // 7-Zip 26.06 prints 2000-01-01 12:00:00.0000000. The fraction is not part of the time we show.
+        var text = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let dot = text.firstIndex(of: ".") {
+            text = String(text[..<dot])
+        }
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
-        return formatter.date(from: value)
+        return formatter.date(from: text)
     }
 }
